@@ -20,8 +20,8 @@ const fmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3)
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 const slug = (t) => encodeURIComponent(t.replace(/ /g, '_')).replace(/%2F/g, '/');
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('constella.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('constella.' + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
+  get(k, d) { try { const v = localStorage.getItem('wikinova.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('wikinova.' + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
 };
 async function api(path, opts) {
   const r = await fetch(path, opts);
@@ -29,9 +29,10 @@ async function api(path, opts) {
   if (!r.ok) throw new Error(j.error?.message || `HTTP ${r.status}`);
   return j;
 }
-function status(text, busy) {
+function status(text, busy, isErr) {
   $('#stStatus').textContent = text;
-  $('.bar-prog').classList.toggle('busy', !!busy);
+  $('.prog').classList.toggle('busy', !!busy);
+  $('.sb').classList.toggle('err', !!isErr);
 }
 function toast(text) { status(text, false); }
 
@@ -41,9 +42,10 @@ async function runCrawl(title, { depth, breadth, maxNodes, isRoot }) {
   const ctl = new AbortController();
   state.crawl = ctl;
   state.busy = true;
-  status(`Exploring “${title}”…`, true);
+  status(`Mapping “${title}”…`, true);
   const t0 = performance.now();
   let failed = null;
+  state.skipped = 0;
   try {
     const res = await fetch('/api/crawl', {
       method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' },
@@ -74,12 +76,14 @@ async function runCrawl(title, { depth, breadth, maxNodes, isRoot }) {
     if (e.name !== 'AbortError') failed = e.message;
   }
   if (state.crawl === ctl) { state.busy = false; state.crawl = null; }
-  if (failed) { status('⚠ ' + failed, false); return false; }
+  if (failed) { status('Unable to complete: ' + failed, false, true); return false; }
   if (ctl.signal.aborted) return false;
   state.expanded.add(title);
   refreshInfo();
   if (isRoot) setTimeout(() => cons.resetView(), 1200);
-  status(`Done in ${((performance.now() - t0) / 1000).toFixed(1)}s`, false);
+  const took = ((performance.now() - t0) / 1000).toFixed(1);
+  if (state.skipped) status(`Completed in ${took} s. ${state.skipped} topic(s) could not be expanded because Wikipedia is rate limiting requests; double-click them to retry.`, false, true);
+  else status(`Completed in ${took} s`, false);
   return true;
 }
 
@@ -100,10 +104,10 @@ function handleEvent(ev, rootTitle, isRoot) {
       cons.addEdge(ev.source, ev.target, ev.weight, { zone: ev.zone, reason: ev.reason, mutual: ev.mutual });
       break;
     case 'progress':
-      status(`Exploring… ${ev.expanded} pages read`, true);
+      status(`Mapping… ${ev.expanded} pages analysed`, true);
       refreshInfoSoon();
       break;
-    case 'warn': break;
+    case 'warn': state.skipped = (state.skipped || 0) + 1; break;
     case 'error': return ev.message;
   }
   return null;
@@ -121,13 +125,13 @@ async function start(title, { push = true } = {}) {
   const ok = await runCrawl(title, { depth: s.depth, breadth: s.breadth, maxNodes: s.maxNodes, isRoot: true });
   if (ok && state.root && push) {
     history.replaceState(null, '', `#/${state.lang}/${slug(state.root)}`);
-    document.title = `${state.root} · Constella`;
+    document.title = `${state.root} · Wikinova`;
   }
   if (!state.root && !state.busy) $('#welcome').classList.remove('gone');
 }
 
 async function expandNode(id, depth = 1) {
-  if (cons.nodes.length >= MAX_TOTAL) return toast('Constellation is full');
+  if (cons.nodes.length >= MAX_TOTAL) return toast('The map has reached its size limit');
   const s = state.settings;
   const ok = await runCrawl(id, { depth, breadth: s.breadth, maxNodes: Math.min(s.maxNodes, 80), isRoot: false });
   if (ok) { cons.reheat(); refreshInfo(); }
@@ -187,11 +191,15 @@ $('#searchForm').addEventListener('submit', (e) => {
 qInput.addEventListener('blur', () => setTimeout(hideSugg, 120));
 document.addEventListener('keydown', (e) => {
   if (e.key === '/' && document.activeElement !== qInput && !e.target.closest?.('input,textarea,select')) { e.preventDefault(); qInput.focus(); qInput.select(); }
-  if (e.key === 'Escape' && !$('#drawer').hidden) closeArticle();
+  if (e.key === 'Escape') {
+    if (!$('#drawer').hidden) closeArticle();
+    else if (!$('#settings').hidden) toggleSettings(false);
+    else if (cons?.selectedId) cons.select(null);
+  }
 });
 $('#lang').addEventListener('change', (e) => { state.lang = e.target.value; store.set('lang', state.lang); if (state.root) start(qInput.value || state.root); });
 $('#btnRandom').addEventListener('click', async () => {
-  try { const r = await api(`/api/random?lang=${state.lang}`); qInput.value = r.title; start(r.title); } catch (e) { toast('⚠ ' + e.message); }
+  try { const r = await api(`/api/random?lang=${state.lang}`); qInput.value = r.title; start(r.title); } catch (e) { status('Unable to load: ' + e.message, false, true); }
 });
 
 // ------------------------------------------------------------ settings
@@ -202,11 +210,13 @@ function bindSetting(id, outId, key, fmtFn = (v) => v) {
   el.addEventListener('input', apply);
   out.textContent = fmtFn(+el.value);
 }
-$('#btnSettings').addEventListener('click', () => {
+function toggleSettings(open) {
   const p = $('#settings');
-  p.hidden = !p.hidden;
-  $('#btnSettings').setAttribute('aria-expanded', String(!p.hidden));
-});
+  p.hidden = !open;
+  $('#btnSettings').setAttribute('aria-expanded', String(open));
+}
+$('#btnSettings').addEventListener('click', () => toggleSettings($('#settings').hidden));
+document.addEventListener('pointerdown', (e) => { if (!$('#settings').hidden && !e.target.closest('#settings, #btnSettings')) toggleSettings(false); });
 $('#incoming').addEventListener('change', (e) => { state.settings.incoming = e.target.checked; store.set('settings', state.settings); });
 $('#minw').addEventListener('input', (e) => { cons.setMinWeight(+e.target.value / 100); $('#oMin').textContent = e.target.value + '%'; });
 $('#rotate').addEventListener('change', (e) => cons.setAutoRotate(e.target.checked));
@@ -217,9 +227,10 @@ function renderLegend() {
   const counts = {};
   for (const n of cons.nodes) counts[n.data.type] = (counts[n.data.type] || 0) + 1;
   const hidden = cons.hiddenTypes;
-  $('#legend').innerHTML = Object.keys(TYPE_LABELS).filter((t) => counts[t] || hidden.has(t)).map((t) =>
-    `<button data-t="${t}" class="${hidden.has(t) ? 'off' : ''}" style="color:${TYPE_COLORS[t]}"><i></i><span style="color:var(--text)">${TYPE_LABELS[t]}</span><em>${counts[t] || 0}</em></button>`).join('')
-    + '<div class="key">Closer to the centre = more related.<br>Bigger = more notable.<br>Thicker line = stronger link.</div>';
+  $('#legend').hidden = !cons.nodes.length;
+  $('#legend').innerHTML = '<h3>Topic types</h3>' + Object.keys(TYPE_LABELS).filter((t) => counts[t] || hidden.has(t)).map((t) =>
+    `<button data-t="${t}" class="${hidden.has(t) ? 'off' : ''}" style="color:${TYPE_COLORS[t]}"><i></i><span>${TYPE_LABELS[t]}</span><em>${counts[t] || 0}</em></button>`).join('')
+    + '<div class="key"><b>Reading the map</b><br>Distance from the centre: relevance to the root topic.<br>Size: notability. Line weight: relationship strength.</div>';
 }
 $('#legend').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-t]');
@@ -229,13 +240,13 @@ $('#legend').addEventListener('click', (e) => {
 });
 
 // ------------------------------------------------------------ info panel
-function closeInfo() { $('#info').hidden = true; }
+function closeInfo() { $('#info').hidden = true; document.body.classList.remove('docked'); }
 function refreshInfo() { if (cons.selectedId) showInfo(cons.get(cons.selectedId)); }
 const refreshInfoSoon = debounce(refreshInfo, 400);
 
 function showInfo(n) {
   const el = $('#info');
-  if (!n) { el.hidden = true; return; }
+  if (!n) { closeInfo(); return; }
   const d = n.data, color = TYPE_COLORS[d.type] || TYPE_COLORS.other;
   const rel = n.id === state.root ? 1 : n.strength;
   const nb = cons.neighbors(n.id);
@@ -245,26 +256,27 @@ function showInfo(n) {
     <button class="btn sm close" data-a="close" aria-label="Close">✕</button>
     <div class="body">
       <h2>${esc(d.title)}</h2>
-      <div class="sub"><span class="chip" style="color:${color}">${esc(d.typeLabel)}</span>${esc(d.description || '')}</div>
+      <div class="sub"><span class="tag"><i style="background:${color}"></i>${esc(d.typeLabel)}</span>${esc(d.description || '')}</div>
       ${d.extract ? `<p class="ext">${esc(d.extract)}</p>` : ''}
       <div class="stats">
-        <div><b>${n.id === state.root ? 'Root' : Math.round(rel * 100) + '%'}</b><small>related to ${esc(state.root || 'root')}</small><div class="meter"><i style="width:${Math.round(rel * 100)}%"></i></div></div>
-        <div><b>${nb.length}</b><small>connections shown</small></div>
-        <div><b>${fmt(d.viewsPerDay)}</b><small>views / day</small></div>
-        <div><b>${fmt(d.langLinks)}</b><small>languages</small></div>
+        <div><b>${n.id === state.root ? 'Root' : Math.round(rel * 100) + '%'}</b><small>relevance to “${esc(state.root || 'root')}”</small><div class="meter"><i style="width:${Math.round(rel * 100)}%"></i></div></div>
+        <div><b>${nb.length}</b><small>direct relationships</small></div>
+        <div><b>${fmt(d.viewsPerDay)}</b><small>page views per day</small></div>
+        <div><b>${fmt(d.langLinks)}</b><small>language editions</small></div>
       </div>
       <div class="actions">
         <button class="btn sm primary" data-a="read">Read article</button>
-        <button class="btn sm" data-a="expand" ${expanded ? 'disabled' : ''}>${expanded ? 'Expanded' : 'Expand'}</button>
-        <button class="btn sm" data-a="focus">Focus</button>
-        <button class="btn sm" data-a="pin">${n.pinned ? 'Unpin' : 'Pin'}</button>
-        <button class="btn sm" data-a="root" ${n.id === state.root ? 'disabled' : ''}>Make root</button>
-        <a class="btn sm" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">Wikipedia ↗</a>
+        <button class="btn sm outline" data-a="expand" ${expanded ? 'disabled' : ''}>${expanded ? 'Expanded' : 'Expand'}</button>
+        <button class="btn sm outline" data-a="focus">Focus</button>
+        <button class="btn sm outline" data-a="pin">${n.pinned ? 'Unpin' : 'Pin'}</button>
+        <button class="btn sm outline" data-a="root" ${n.id === state.root ? 'disabled' : ''}>Set as root</button>
+        <a class="btn sm ghost" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">View on Wikipedia</a>
       </div>
-      <h4>Strongest connections</h4>
-      <ul class="rel">${nb.slice(0, 14).map((x) => `<li data-id="${esc(x.node.id)}"><i style="background:${TYPE_COLORS[x.node.data.type] || '#aaa'}"></i><span>${esc(x.node.id)}</span><small title="${esc(x.edge.reason || '')}">${Math.round(x.edge.w * 100)}%</small></li>`).join('') || '<li><small>No connections yet</small></li>'}</ul>
+      <h4>Strongest relationships</h4>
+      <ul class="rel">${nb.slice(0, 14).map((x) => `<li data-id="${esc(x.node.id)}"><i style="background:${TYPE_COLORS[x.node.data.type] || '#aaa'}"></i><span>${esc(x.node.id)}</span><small title="${esc(x.edge.reason || '')}">${Math.round(x.edge.w * 100)}%</small></li>`).join('') || '<li><small>No relationships yet</small></li>'}</ul>
     </div>`;
   el.hidden = false;
+  document.body.classList.add('docked');
 }
 $('#info').addEventListener('click', (e) => {
   const li = e.target.closest('li[data-id]');
@@ -287,7 +299,7 @@ const tip = $('#tip');
 function onHover(n, e) {
   if (!n) { tip.hidden = true; return; }
   const d = n.data;
-  tip.innerHTML = `<b>${esc(d.title)}</b><small>${esc(d.typeLabel)}${d.description ? ' · ' + esc(d.description) : ''}</small>${n.id !== state.root ? `<small>${Math.round(n.strength * 100)}% related to root</small>` : ''}`;
+  tip.innerHTML = `<b>${esc(d.title)}</b><small>${esc(d.typeLabel)}${d.description ? ' · ' + esc(d.description) : ''}</small>${n.id !== state.root ? `<small>${Math.round(n.strength * 100)}% relevance to root</small>` : ''}`;
   tip.hidden = false;
   if (e) {
     tip.style.left = Math.min(e.clientX + 16, innerWidth - 300) + 'px';
@@ -358,14 +370,14 @@ function download(blob, name) {
 }
 $('#btnJson').addEventListener('click', () => {
   if (!cons.nodes.length) return;
-  download(new Blob([JSON.stringify(cons.toJSON(), null, 1)], { type: 'application/json' }), `constella-${slug(state.root || 'graph')}.json`);
+  download(new Blob([JSON.stringify(cons.toJSON(), null, 1)], { type: 'application/json' }), `wikinova-${slug(state.root || 'graph')}.json`);
 });
 $('#btnShot').addEventListener('click', async () => {
   const b = await cons.screenshot();
-  if (b) download(b, `constella-${slug(state.root || 'graph')}.png`); else toast('Screenshot not available');
+  if (b) download(b, `wikinova-${slug(state.root || 'graph')}.png`); else toast('Image export is not available in this browser');
 });
 $('#btnShare').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(location.href); toast('Link copied'); } catch { toast(location.href); }
+  try { await navigator.clipboard.writeText(location.href); toast('Link copied to clipboard'); } catch { toast(location.href); }
 });
 $('#btnFit').addEventListener('click', () => cons.resetView());
 
@@ -403,13 +415,13 @@ async function boot() {
       onChange: updateCounts,
     });
   } catch (e) {
-    status('⚠ Could not start 3D renderer: ' + e.message, false);
+    status('The 3D renderer could not start: ' + e.message, false, true);
     return;
   }
   $('#stBackend').textContent = cons.backend;
   $('#stBackend').title = cons.backend === 'WebGPU' ? 'Rendering with WebGPU' : 'WebGPU unavailable: using WebGL2 fallback';
   status('Ready', false);
-  window.constella = { cons, state, start, expandNode };
+  window.wikinova = { cons, state, start, expandNode };
 
   const h = parseHash();
   if (h) { if (h.lang !== state.lang && [...$('#lang').options].some((o) => o.value === h.lang)) { state.lang = h.lang; $('#lang').value = h.lang; } qInput.value = h.title; start(h.title, { push: false }); }

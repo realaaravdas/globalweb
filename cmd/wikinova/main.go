@@ -1,4 +1,4 @@
-// Command constella serves the Wikipedia constellation explorer.
+// Command wikinova serves the Wikinova Wikipedia relationship explorer.
 package main
 
 import (
@@ -11,10 +11,10 @@ import (
 	"os/signal"
 	"syscall"
 
-	"constella/internal/config"
-	"constella/internal/server"
-	"constella/internal/wiki"
-	"constella/web"
+	"wikinova/internal/config"
+	"wikinova/internal/server"
+	"wikinova/internal/wiki"
+	"wikinova/web"
 )
 
 func main() {
@@ -47,7 +47,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	log.Info("starting constella", "config", cfg.Summary())
+	log.Info("starting wikinova", "config", cfg.Summary())
 	if err := server.New(cfg, svc, static, log).Run(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)

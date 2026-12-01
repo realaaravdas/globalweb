@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Constella · Wikipedia constellations</title>
-<meta name="description" content="Explore how Wikipedia topics and people relate to each other as a live 3D constellation.">
-<meta name="theme-color" content="#04050b">
+<title>Wikinova | Wikipedia relationship explorer</title>
+<meta name="description" content="Explore how Wikipedia topics and people are related, as an interactive 3D relationship map.">
+<meta name="theme-color" content="#ffffff">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/css/app.css">
 <script type="importmap">
@@ -19,73 +19,85 @@
 </script>
 </head>
 <body>
-<div id="stage"></div>
+<a class="skip" href="#stage">Skip to map</a>
 
-<header class="bar">
-  <a class="brand" href="/" aria-label="Constella home"><span class="logo"></span>Constella</a>
+<header class="gh">
+  <a class="brand" href="/" aria-label="Wikinova home">
+    <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><g stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 12 5 6M12 12l8-3M12 12l-3 8M12 12l6 7"/></g><circle cx="12" cy="12" r="3.2" fill="currentColor"/><g fill="#049fd9"><circle cx="5" cy="6" r="2"/><circle cx="20" cy="9" r="2"/><circle cx="9" cy="20" r="2"/><circle cx="18" cy="19" r="1.6"/></g></svg>
+    <span>Wikinova</span>
+  </a>
   <form id="searchForm" class="search" autocomplete="off" role="search">
-    <input id="q" type="search" placeholder="Search a Wikipedia page, person or topic…  ( / )" aria-label="Search Wikipedia" spellcheck="false">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    <input id="q" type="search" placeholder="Search for a topic, person or place" aria-label="Search Wikipedia" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="suggest">
+    <kbd class="slash" aria-hidden="true">/</kbd>
     <ul id="suggest" class="suggest" role="listbox" hidden></ul>
   </form>
-  <select id="lang" title="Wikipedia language" aria-label="Language">
-    <option value="en">EN</option><option value="de">DE</option><option value="fr">FR</option>
-    <option value="es">ES</option><option value="it">IT</option><option value="pt">PT</option>
-    <option value="nl">NL</option><option value="ru">RU</option><option value="ja">JA</option>
-    <option value="zh">ZH</option><option value="sv">SV</option><option value="pl">PL</option>
-  </select>
-  <button id="btnRandom" class="btn" title="Random page">Random</button>
-  <button id="btnSettings" class="btn" title="Settings" aria-expanded="false">Tune</button>
+  <nav class="gh-actions" aria-label="Tools">
+    <label class="sel"><span class="sr">Language</span>
+      <select id="lang" aria-label="Wikipedia language">
+        <option value="en">English</option><option value="de">Deutsch</option><option value="fr">Français</option>
+        <option value="es">Español</option><option value="it">Italiano</option><option value="pt">Português</option>
+        <option value="nl">Nederlands</option><option value="ru">Русский</option><option value="ja">日本語</option>
+        <option value="zh">中文</option><option value="sv">Svenska</option><option value="pl">Polski</option>
+      </select>
+    </label>
+    <button id="btnRandom" class="btn ghost">Random topic</button>
+    <button id="btnSettings" class="btn outline" aria-expanded="false" aria-controls="settings">Options</button>
+  </nav>
 </header>
 
-<section id="settings" class="panel settings" hidden>
+<main id="stage" tabindex="-1" aria-label="3D relationship map"></main>
+
+<section id="settings" class="pop settings" hidden aria-label="Options">
   <h3>Exploration</h3>
-  <label>Depth <output id="oDepth"></output><input id="depth" type="range" min="1" max="4" step="1"></label>
-  <label>Branches per node <output id="oBreadth"></output><input id="breadth" type="range" min="2" max="20" step="1"></label>
-  <label>Max stars per run <output id="oMax"></output><input id="maxNodes" type="range" min="20" max="400" step="10"></label>
-  <label class="check"><input id="incoming" type="checkbox"> Include pages that link <em>to</em> a topic</label>
-  <h3>View</h3>
-  <label>Hide weak links <output id="oMin"></output><input id="minw" type="range" min="0" max="60" step="1" value="0"></label>
-  <label class="check"><input id="rotate" type="checkbox"> Auto-rotate</label>
-  <label class="check"><input id="grow" type="checkbox"> Keep growing automatically</label>
-  <label class="check"><input id="freeze" type="checkbox"> Freeze layout</label>
+  <label class="rng">Depth <output id="oDepth"></output><input id="depth" type="range" min="1" max="4" step="1"></label>
+  <label class="rng">Branches per topic <output id="oBreadth"></output><input id="breadth" type="range" min="2" max="20" step="1"></label>
+  <label class="rng">Maximum topics per run <output id="oMax"></output><input id="maxNodes" type="range" min="20" max="400" step="10"></label>
+  <label class="chk"><input id="incoming" type="checkbox"> Include pages that link to a topic</label>
+  <label class="chk"><input id="grow" type="checkbox"> Continue expanding automatically</label>
+  <h3>Display</h3>
+  <label class="rng">Hide weak relationships <output id="oMin"></output><input id="minw" type="range" min="0" max="60" step="1" value="0"></label>
+  <label class="chk"><input id="rotate" type="checkbox"> Rotate view</label>
+  <label class="chk"><input id="freeze" type="checkbox"> Freeze layout</label>
 </section>
 
-<aside id="legend" class="panel legend" aria-label="Legend"></aside>
+<aside id="legend" class="card legend" aria-label="Legend" hidden></aside>
 
-<aside id="info" class="panel info" hidden></aside>
+<aside id="info" class="dock" hidden aria-label="Topic details"></aside>
 
-<div id="tip" class="tip" hidden></div>
+<div id="tip" class="tip" role="tooltip" hidden></div>
 
-<div id="welcome" class="welcome">
-  <h1>Map how everything connects.</h1>
-  <p>Type any Wikipedia page. Constella follows its links and builds a live 3D constellation — closer and brighter means more related.</p>
-  <div id="examples" class="chips"></div>
-  <p class="hint"><kbd>drag</kbd> orbit · <kbd>scroll</kbd> zoom · <kbd>click</kbd> inspect · <kbd>double-click</kbd> expand</p>
-</div>
+<section id="welcome" class="hero">
+  <p class="eyebrow">Wikipedia relationship explorer</p>
+  <h1>See how every topic is connected.</h1>
+  <p class="lead">Enter any Wikipedia page. Wikinova follows its links and references to build an interactive 3D map, where proximity reflects how closely topics are related.</p>
+  <div id="examples" class="chips" aria-label="Example topics"></div>
+  <p class="hint">Drag to rotate &nbsp;·&nbsp; Scroll to zoom &nbsp;·&nbsp; Click to inspect &nbsp;·&nbsp; Double-click to expand</p>
+</section>
 
-<footer class="status">
-  <span id="stStatus">Idle</span>
-  <span class="bar-prog"><i id="stProg"></i></span>
+<footer class="sb">
+  <span id="stStatus" role="status" aria-live="polite">Ready</span>
+  <span class="prog"><i></i></span>
   <span id="stCounts"></span>
   <span class="spacer"></span>
-  <button id="btnFit" class="link">Fit</button>
-  <button id="btnShare" class="link">Copy link</button>
-  <button id="btnJson" class="link">JSON</button>
-  <button id="btnShot" class="link">PNG</button>
-  <span id="stBackend" class="badge"></span>
+  <button id="btnFit" class="tl">Reset view</button>
+  <button id="btnShare" class="tl">Copy link</button>
+  <button id="btnJson" class="tl">Export data</button>
+  <button id="btnShot" class="tl">Export image</button>
+  <span id="stBackend" class="badge" title=""></span>
 </footer>
 
-<div id="drawer" class="drawer" hidden aria-hidden="true">
+<div id="drawer" class="drawer" hidden role="dialog" aria-modal="false" aria-labelledby="dTitle">
   <div class="drawer-head">
-    <button id="dBack" class="btn sm" title="Back">←</button>
+    <button id="dBack" class="btn ghost sm" aria-label="Previous article">Back</button>
     <div class="drawer-title"><strong id="dTitle"></strong><small id="dDesc"></small></div>
-    <button id="dConst" class="btn sm primary" title="Build a constellation from this article">Constellate</button>
-    <a id="dWiki" class="btn sm" target="_blank" rel="noopener noreferrer">Wikipedia ↗</a>
-    <button id="dClose" class="btn sm" title="Close (Esc)">✕</button>
+    <button id="dConst" class="btn primary sm">Map this topic</button>
+    <a id="dWiki" class="btn outline sm" target="_blank" rel="noopener noreferrer">View on Wikipedia</a>
+    <button id="dClose" class="btn ghost sm" aria-label="Close article">Close</button>
   </div>
   <div class="drawer-body">
-    <nav class="drawer-side">
-      <div class="tabs"><button data-tab="toc" class="on">Contents</button><button data-tab="refs">References</button><button data-tab="meta">Info</button></div>
+    <nav class="drawer-side" aria-label="Article navigation">
+      <div class="tabs" role="tablist"><button data-tab="toc" class="on" role="tab">Contents</button><button data-tab="refs" role="tab">References</button><button data-tab="meta" role="tab">Details</button></div>
       <div id="tabToc" class="tabpane"></div>
       <div id="tabRefs" class="tabpane" hidden></div>
       <div id="tabMeta" class="tabpane" hidden></div>
@@ -94,7 +106,7 @@
   </div>
 </div>
 
-<noscript><p style="position:fixed;inset:0;display:grid;place-items:center;color:#fff">Constella needs JavaScript.</p></noscript>
+<noscript><p class="nojs">Wikinova requires JavaScript.</p></noscript>
 <script type="module" src="/js/app.js"></script>
 </body>
 </html>

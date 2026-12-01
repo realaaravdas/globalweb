@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"constella/internal/cache"
+	"wikinova/internal/cache"
 )
 
 // Options configures a Service.
@@ -345,6 +345,8 @@ type ExpandOptions struct {
 	IncludeIncoming bool
 	// MaxMeta caps how many neighbours get metadata (0 = default).
 	MaxMeta int
+	// Light skips external links (reference statistics) to cut upstream calls.
+	Light bool
 }
 
 // maxMetaTitles bounds how many neighbours get metadata per expansion.
@@ -369,7 +371,7 @@ func (s *Service) Expand(ctx context.Context, lang, title string, o ExpandOption
 		return nil, ErrNotFound
 	}
 
-	key := fmt.Sprintf("expand:%s:%s:%d:%t:%d", lang, req, o.Limit, o.IncludeIncoming, o.MaxMeta)
+	key := fmt.Sprintf("expand:%s:%s:%d:%t:%d:%t", lang, req, o.Limit, o.IncludeIncoming, o.MaxMeta, o.Light)
 	res, hit, err := cachedJSON(ctx, s.cache, key, s.opts.CacheTTL, func() (*ExpandResult, error) {
 		return s.expandUncached(ctx, lang, req, o)
 	})
@@ -404,7 +406,7 @@ func (s *Service) expandUncached(ctx context.Context, lang, req string, o Expand
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		page, errPage = s.pageLinks(ctx, lang, req)
+		page, errPage = s.pageLinks(ctx, lang, req, o.Light)
 	}()
 	go func() {
 		defer wg.Done()
@@ -641,10 +643,10 @@ func domainCounts(links []string, top int) []DomainCount {
 
 // pageLinks fetches a page with every outgoing link and external link,
 // following continuation, and caches the merged result.
-func (s *Service) pageLinks(ctx context.Context, lang, title string) (*apiPage, error) {
-	ld, _, err := cachedJSON(ctx, s.cache, "links:"+lang+":"+title, s.opts.CacheTTL, func() (*apiPage, error) {
+func (s *Service) pageLinks(ctx context.Context, lang, title string, light bool) (*apiPage, error) {
+	ld, _, err := cachedJSON(ctx, s.cache, fmt.Sprintf("links:%s:%s:%t", lang, title, light), s.opts.CacheTTL, func() (*apiPage, error) {
 		params := url.Values{
-			"prop":        {"links|extlinks|pageimages|description|pageprops|info|pageviews|langlinkscount|categories"},
+			"prop":        {linkProps(light)},
 			"titles":      {title},
 			"plnamespace": {"0"},
 			"pllimit":     {"max"},
@@ -876,4 +878,13 @@ func isGenericTitle(t string) bool {
 		return true
 	}
 	return false
+}
+
+// linkProps is the property list of a page-links request.
+func linkProps(light bool) string {
+	p := "links|pageimages|description|pageprops|info|pageviews|langlinkscount|categories"
+	if !light {
+		p = "links|extlinks|" + p[len("links|"):]
+	}
+	return p
 }

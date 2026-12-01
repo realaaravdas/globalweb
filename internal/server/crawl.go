@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"constella/internal/wiki"
+	"wikinova/internal/wiki"
 )
 
 // crawlRequest is the body of POST /api/crawl.
@@ -132,7 +132,7 @@ func (c *crawler) run(ctx context.Context) error {
 		var next []*wiki.ExpandResult
 		var nextMu sync.Mutex
 		var wg sync.WaitGroup
-		sem := make(chan struct{}, 6)
+		sem := make(chan struct{}, 3)
 		if d+1 < c.req.Depth {
 			for _, t := range adopted {
 				wg.Add(1)
@@ -327,8 +327,8 @@ func (s *Server) handleCrawl(w http.ResponseWriter, r *http.Request) {
 }
 
 // expandOpts are the per-node expansion settings used by the crawl: a wide
-// candidate list, but metadata for only the best ~90 links (the crawl adopts
+// candidate list, but metadata for only the best ~48 links (one API batch) (the crawl adopts
 // at most a few of them) keeps every step fast.
 func (c *crawler) expandOpts() wiki.ExpandOptions {
-	return wiki.ExpandOptions{Limit: 200, MaxMeta: 90, IncludeIncoming: c.req.Incoming}
+	return wiki.ExpandOptions{Limit: 200, MaxMeta: 48, Light: true, IncludeIncoming: c.req.Incoming}
 }

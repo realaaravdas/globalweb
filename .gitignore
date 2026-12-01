@@ -1,5 +1,8 @@
-constella.exe
-/constella
+wikinova.exe
+/wikinova
 *.log
 .env
+wikinova.exe~
+wikinova.exe~
+constella.exe
 constella.exe~

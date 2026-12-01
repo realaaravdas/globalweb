@@ -11,8 +11,8 @@ import * as THREE from 'three';
 import { OrbitControls } from '/lib/three/examples/jsm/controls/OrbitControls.js';
 
 export const TYPE_COLORS = {
-  person: '#ff8a65', place: '#4fc3f7', org: '#ba68c8', work: '#ffd54f', event: '#f06292',
-  being: '#81c784', concept: '#7f8cff', thing: '#9fb3c8', time: '#4dd0e1', other: '#b6bfcc',
+  person: '#2fb5e8', place: '#6cc04a', org: '#9a86e8', work: '#f2b134', event: '#ee6a5b',
+  being: '#2bb8a3', concept: '#5b8def', thing: '#8fa3bb', time: '#c9a96a', other: '#a9b5c6',
 };
 
 const MAX_NODES = 1024;
@@ -25,6 +25,7 @@ const _v2 = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _s = new THREE.Vector3();
 const _mid = new THREE.Vector3();
+const _steel = new THREE.Color('#7f9cc4');
 
 function glowTexture() {
   const c = document.createElement('canvas');
@@ -77,7 +78,7 @@ export class Constellation {
     const r = new THREE.WebGPURenderer({ antialias: true, forceWebGL: params.has('webgl') });
     this.renderer = r;
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    r.setClearColor(0x04050b, 1);
+    r.setClearColor(0x060d19, 1);
     this.container.appendChild(r.domElement);
     r.domElement.className = 'gl';
     await r.init();
@@ -138,7 +139,7 @@ export class Constellation {
   }
 
   buildStars() {
-    const n = 2600;
+    const n = 700;
     const pos = new Float32Array(n * 3);
     const col = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
@@ -151,7 +152,7 @@ export class Constellation {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const m = new THREE.PointsMaterial({ size: 3.2, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false });
+    const m = new THREE.PointsMaterial({ size: 2, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false });
     this.stars = new THREE.Points(g, m);
     this.stars.frustumCulled = false;
     this.scene.add(this.stars);
@@ -198,7 +199,7 @@ export class Constellation {
     this.index.set(n.id, n);
     this.adj.set(n.id, []);
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: this.glowTex, color: n.color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.5,
+      map: this.glowTex, color: n.color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.3,
     }));
     sp.frustumCulled = false;
     this.scene.add(sp);
@@ -404,11 +405,11 @@ export class Constellation {
       const dim = lit && !lit.has(n.id) ? 0.22 : 1;
       _color.copy(n.color).multiplyScalar(dim * (n.id === focus ? 1.35 : 1));
       this.nodeMesh.setColorAt(n.i, _color);
-      const hs = scale * (n.id === focus ? 6 : 4.2);
+      const hs = scale * (n.id === focus ? 4.6 : 3.2);
       n.halo.position.set(n.x, n.y, n.z);
       n.halo.scale.set(hs, hs, 1);
       n.halo.visible = n.visible && grow > 0.01;
-      n.halo.material.opacity = (0.18 + 0.4 * (n.data.importance || 0)) * dim * (n.id === this.rootId ? 1.6 : 1);
+      n.halo.material.opacity = (0.08 + 0.22 * (n.data.importance || 0)) * dim * (n.id === this.rootId ? 1.8 : 1);
     }
     this.nodeMesh.instanceMatrix.needsUpdate = true;
     this.nodeMesh.instanceColor.needsUpdate = true;
@@ -428,7 +429,7 @@ export class Constellation {
       let b = 0.12 + 0.88 * e.w;
       if (focus) b *= touching ? 1.9 : 0.12;
       else if (e.mutual) b *= 1.3;
-      _color.copy(p.color).lerp(q.color, 0.5).multiplyScalar(b * 0.75);
+      _color.copy(p.color).lerp(q.color, 0.5).lerp(_steel, 0.55).multiplyScalar(b * 0.7);
       this.edgeMesh.setColorAt(ei, _color);
       ei++;
     }

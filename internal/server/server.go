@@ -23,8 +23,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"constella/internal/config"
-	"constella/internal/wiki"
+	"wikinova/internal/config"
+	"wikinova/internal/wiki"
 )
 
 // Server is the HTTP application.

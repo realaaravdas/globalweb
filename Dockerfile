@@ -3,10 +3,10 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /constella ./cmd/constella
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /wikinova ./cmd/wikinova
 
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /constella /constella
+COPY --from=build /wikinova /wikinova
 EXPOSE 8080
-ENV CONSTELLA_ADDR=:8080
-ENTRYPOINT ["/constella"]
+ENV WIKINOVA_ADDR=:8080
+ENTRYPOINT ["/wikinova"]

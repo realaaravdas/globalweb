@@ -16,13 +16,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"constella/internal/ratelimit"
+	"wikinova/internal/ratelimit"
 )
 
 const (
 	maxBodyBytes    = 16 << 20 // 16 MiB: the largest article parse responses are ~2 MiB
 	maxQueryTitles  = 50
-	defaultAttempts = 4
+	defaultAttempts = 6
 )
 
 // Client is a rate-limited client for the Wikimedia Action API.
@@ -31,6 +31,10 @@ type Client struct {
 	limiter *ratelimit.Limiter
 	ua      string
 	calls   atomic.Int64
+	// inflight bounds concurrent upstream requests; cooldown (unix nanos) is a
+	// shared pause set when Wikimedia answers 429/5xx so all callers back off.
+	inflight chan struct{}
+	cooldown atomic.Int64
 	// baseURL is overridden in tests.
 	baseURL func(lang string) string
 }
@@ -42,10 +46,11 @@ func NewClient(ua string, rps float64, burst int, timeout time.Duration) *Client
 	transport.MaxIdleConnsPerHost = 16
 	transport.IdleConnTimeout = 90 * time.Second
 	return &Client{
-		http:    &http.Client{Timeout: timeout, Transport: transport},
-		limiter: ratelimit.New(rps, burst),
-		ua:      ua,
-		baseURL: func(lang string) string { return "https://" + lang + ".wikipedia.org/w/api.php" },
+		http:     &http.Client{Timeout: timeout, Transport: transport},
+		limiter:  ratelimit.New(rps, burst),
+		ua:       ua,
+		inflight: make(chan struct{}, 3),
+		baseURL:  func(lang string) string { return "https://" + lang + ".wikipedia.org/w/api.php" },
 	}
 }
 
@@ -113,8 +118,16 @@ func (c *Client) call(ctx context.Context, lang string, params url.Values, out a
 			case <-time.After(backoff):
 			}
 		}
+		if err := c.waitCooldown(ctx); err != nil {
+			return err
+		}
 		if err := c.limiter.Wait(ctx); err != nil {
 			return err
+		}
+		select {
+		case c.inflight <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 		c.calls.Add(1)
 
@@ -128,6 +141,7 @@ func (c *Client) call(ctx context.Context, lang string, params url.Values, out a
 
 		resp, err := c.http.Do(req)
 		if err != nil {
+			<-c.inflight
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -136,6 +150,7 @@ func (c *Client) call(ctx context.Context, lang string, params url.Values, out a
 		}
 		body, readErr := readBody(resp)
 		resp.Body.Close()
+		<-c.inflight
 
 		switch {
 		case readErr != nil:
@@ -155,6 +170,7 @@ func (c *Client) call(ctx context.Context, lang string, params url.Values, out a
 				err:        fmt.Errorf("wikimedia returned http %d", resp.StatusCode),
 				retryAfter: parseRetryAfter(resp.Header.Get("Retry-After")),
 			}
+			c.setCooldown(attempt, lastErr)
 		default:
 			return ErrUpstream(fmt.Sprintf("wikimedia returned http %d", resp.StatusCode))
 		}
@@ -417,4 +433,35 @@ func (e *extLinks) UnmarshalJSON(b []byte) error {
 	}
 	*e = out
 	return nil
+}
+
+// setCooldown pauses every caller after a throttling response: the server's
+// Retry-After if given, otherwise an exponential delay.
+func (c *Client) setCooldown(attempt int, err error) {
+	d := time.Duration(1500*(1<<attempt)) * time.Millisecond
+	if ra, ok := retryAfterOf(err); ok {
+		d = ra
+	}
+	d = min(d, 30*time.Second)
+	until := time.Now().Add(d).UnixNano()
+	for {
+		cur := c.cooldown.Load()
+		if cur >= until || c.cooldown.CompareAndSwap(cur, until) {
+			return
+		}
+	}
+}
+
+func (c *Client) waitCooldown(ctx context.Context) error {
+	for {
+		wait := time.Until(time.Unix(0, c.cooldown.Load()))
+		if wait <= 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+	}
 }

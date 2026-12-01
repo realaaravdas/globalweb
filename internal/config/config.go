@@ -1,5 +1,5 @@
-// Package config loads Constella's runtime configuration from environment
-// variables (prefixed CONSTELLA_) with flag overrides applied in main.
+// Package config loads Wikinova's runtime configuration from environment
+// variables (prefixed WIKINOVA_) with flag overrides applied in main.
 package config
 
 import (
@@ -13,8 +13,8 @@ import (
 
 // DefaultUserAgent is sent to the Wikimedia APIs. Wikimedia's User-Agent
 // policy asks for a descriptive agent with contact information; override it
-// with CONSTELLA_USER_AGENT when running a public instance.
-const DefaultUserAgent = "Constella/0.1.0 (https://github.com/constella-app/constella; wiki-constellation explorer) go-http"
+// with WIKINOVA_USER_AGENT when running a public instance.
+const DefaultUserAgent = "Wikinova/0.1 (relationship explorer for Wikipedia; operator contact not configured) go-http"
 
 // Config holds every tunable of the server.
 type Config struct {
@@ -59,37 +59,37 @@ type Config struct {
 	Dev bool
 }
 
-// FromEnv builds a Config from CONSTELLA_* environment variables, applying
+// FromEnv builds a Config from WIKINOVA_* environment variables, applying
 // defaults for anything that is unset.
 func FromEnv() Config {
 	c := Config{
-		Addr:            env("CONSTELLA_ADDR", ":8080"),
-		CacheSizeMB:     envInt("CONSTELLA_CACHE_MB", 128),
-		CacheTTL:        envDur("CONSTELLA_CACHE_TTL", 6*time.Hour),
-		ArticleTTL:      envDur("CONSTELLA_ARTICLE_TTL", 12*time.Hour),
-		SearchTTL:       envDur("CONSTELLA_SEARCH_TTL", 15*time.Minute),
-		WikiRPS:         envFloat("CONSTELLA_WIKI_RPS", 15),
-		WikiBurst:       envInt("CONSTELLA_WIKI_BURST", 8),
-		UpstreamTimeout: envDur("CONSTELLA_UPSTREAM_TIMEOUT", 15*time.Second),
-		UserAgent:       env("CONSTELLA_USER_AGENT", DefaultUserAgent),
-		DefaultLang:     env("CONSTELLA_DEFAULT_LANG", "en"),
-		MaxExpandLinks:  envInt("CONSTELLA_MAX_EXPAND_LINKS", 60),
-		MaxIncoming:     envInt("CONSTELLA_MAX_INCOMING", 40),
-		ReadTimeout:     envDur("CONSTELLA_READ_TIMEOUT", 20*time.Second),
-		WriteTimeout:    envDur("CONSTELLA_WRITE_TIMEOUT", 60*time.Second),
-		IdleTimeout:     envDur("CONSTELLA_IDLE_TIMEOUT", 120*time.Second),
-		ShutdownTimeout: envDur("CONSTELLA_SHUTDOWN_TIMEOUT", 15*time.Second),
-		LogFormat:       strings.ToLower(env("CONSTELLA_LOG_FORMAT", "text")),
-		Dev:             envBool("CONSTELLA_DEV", false),
+		Addr:            env("WIKINOVA_ADDR", ":8080"),
+		CacheSizeMB:     envInt("WIKINOVA_CACHE_MB", 128),
+		CacheTTL:        envDur("WIKINOVA_CACHE_TTL", 6*time.Hour),
+		ArticleTTL:      envDur("WIKINOVA_ARTICLE_TTL", 12*time.Hour),
+		SearchTTL:       envDur("WIKINOVA_SEARCH_TTL", 15*time.Minute),
+		WikiRPS:         envFloat("WIKINOVA_WIKI_RPS", 5),
+		WikiBurst:       envInt("WIKINOVA_WIKI_BURST", 3),
+		UpstreamTimeout: envDur("WIKINOVA_UPSTREAM_TIMEOUT", 15*time.Second),
+		UserAgent:       env("WIKINOVA_USER_AGENT", DefaultUserAgent),
+		DefaultLang:     env("WIKINOVA_DEFAULT_LANG", "en"),
+		MaxExpandLinks:  envInt("WIKINOVA_MAX_EXPAND_LINKS", 60),
+		MaxIncoming:     envInt("WIKINOVA_MAX_INCOMING", 40),
+		ReadTimeout:     envDur("WIKINOVA_READ_TIMEOUT", 20*time.Second),
+		WriteTimeout:    envDur("WIKINOVA_WRITE_TIMEOUT", 60*time.Second),
+		IdleTimeout:     envDur("WIKINOVA_IDLE_TIMEOUT", 120*time.Second),
+		ShutdownTimeout: envDur("WIKINOVA_SHUTDOWN_TIMEOUT", 15*time.Second),
+		LogFormat:       strings.ToLower(env("WIKINOVA_LOG_FORMAT", "text")),
+		Dev:             envBool("WIKINOVA_DEV", false),
 	}
-	if origins := strings.TrimSpace(os.Getenv("CONSTELLA_CORS_ORIGINS")); origins != "" {
+	if origins := strings.TrimSpace(os.Getenv("WIKINOVA_CORS_ORIGINS")); origins != "" {
 		for _, o := range strings.Split(origins, ",") {
 			if o = strings.TrimSpace(o); o != "" {
 				c.CORSOrigins = append(c.CORSOrigins, o)
 			}
 		}
 	}
-	c.AdminToken = os.Getenv("CONSTELLA_ADMIN_TOKEN")
+	c.AdminToken = os.Getenv("WIKINOVA_ADMIN_TOKEN")
 	c.sanitize()
 	return c
 }
