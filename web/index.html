@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Constella · Wikipedia constellations</title>
+<meta name="description" content="Explore how Wikipedia topics and people relate to each other as a live 3D constellation.">
+<meta name="theme-color" content="#04050b">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/app.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "/lib/three/build/three.webgpu.js",
+    "three/webgpu": "/lib/three/build/three.webgpu.js",
+    "three/tsl": "/lib/three/build/three.tsl.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage"></div>
+
+<header class="bar">
+  <a class="brand" href="/" aria-label="Constella home"><span class="logo"></span>Constella</a>
+  <form id="searchForm" class="search" autocomplete="off" role="search">
+    <input id="q" type="search" placeholder="Search a Wikipedia page, person or topic…  ( / )" aria-label="Search Wikipedia" spellcheck="false">
+    <ul id="suggest" class="suggest" role="listbox" hidden></ul>
+  </form>
+  <select id="lang" title="Wikipedia language" aria-label="Language">
+    <option value="en">EN</option><option value="de">DE</option><option value="fr">FR</option>
+    <option value="es">ES</option><option value="it">IT</option><option value="pt">PT</option>
+    <option value="nl">NL</option><option value="ru">RU</option><option value="ja">JA</option>
+    <option value="zh">ZH</option><option value="sv">SV</option><option value="pl">PL</option>
+  </select>
+  <button id="btnRandom" class="btn" title="Random page">Random</button>
+  <button id="btnSettings" class="btn" title="Settings" aria-expanded="false">Tune</button>
+</header>
+
+<section id="settings" class="panel settings" hidden>
+  <h3>Exploration</h3>
+  <label>Depth <output id="oDepth"></output><input id="depth" type="range" min="1" max="4" step="1"></label>
+  <label>Branches per node <output id="oBreadth"></output><input id="breadth" type="range" min="2" max="20" step="1"></label>
+  <label>Max stars per run <output id="oMax"></output><input id="maxNodes" type="range" min="20" max="400" step="10"></label>
+  <label class="check"><input id="incoming" type="checkbox"> Include pages that link <em>to</em> a topic</label>
+  <h3>View</h3>
+  <label>Hide weak links <output id="oMin"></output><input id="minw" type="range" min="0" max="60" step="1" value="0"></label>
+  <label class="check"><input id="rotate" type="checkbox"> Auto-rotate</label>
+  <label class="check"><input id="grow" type="checkbox"> Keep growing automatically</label>
+  <label class="check"><input id="freeze" type="checkbox"> Freeze layout</label>
+</section>
+
+<aside id="legend" class="panel legend" aria-label="Legend"></aside>
+
+<aside id="info" class="panel info" hidden></aside>
+
+<div id="tip" class="tip" hidden></div>
+
+<div id="welcome" class="welcome">
+  <h1>Map how everything connects.</h1>
+  <p>Type any Wikipedia page. Constella follows its links and builds a live 3D constellation — closer and brighter means more related.</p>
+  <div id="examples" class="chips"></div>
+  <p class="hint"><kbd>drag</kbd> orbit · <kbd>scroll</kbd> zoom · <kbd>click</kbd> inspect · <kbd>double-click</kbd> expand</p>
+</div>
+
+<footer class="status">
+  <span id="stStatus">Idle</span>
+  <span class="bar-prog"><i id="stProg"></i></span>
+  <span id="stCounts"></span>
+  <span class="spacer"></span>
+  <button id="btnFit" class="link">Fit</button>
+  <button id="btnShare" class="link">Copy link</button>
+  <button id="btnJson" class="link">JSON</button>
+  <button id="btnShot" class="link">PNG</button>
+  <span id="stBackend" class="badge"></span>
+</footer>
+
+<div id="drawer" class="drawer" hidden aria-hidden="true">
+  <div class="drawer-head">
+    <button id="dBack" class="btn sm" title="Back">←</button>
+    <div class="drawer-title"><strong id="dTitle"></strong><small id="dDesc"></small></div>
+    <button id="dConst" class="btn sm primary" title="Build a constellation from this article">Constellate</button>
+    <a id="dWiki" class="btn sm" target="_blank" rel="noopener noreferrer">Wikipedia ↗</a>
+    <button id="dClose" class="btn sm" title="Close (Esc)">✕</button>
+  </div>
+  <div class="drawer-body">
+    <nav class="drawer-side">
+      <div class="tabs"><button data-tab="toc" class="on">Contents</button><button data-tab="refs">References</button><button data-tab="meta">Info</button></div>
+      <div id="tabToc" class="tabpane"></div>
+      <div id="tabRefs" class="tabpane" hidden></div>
+      <div id="tabMeta" class="tabpane" hidden></div>
+    </nav>
+    <article id="article" class="article"></article>
+  </div>
+</div>
+
+<noscript><p style="position:fixed;inset:0;display:grid;place-items:center;color:#fff">Constella needs JavaScript.</p></noscript>
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+constella.exe
+/constella
+*.log
+.env
+constella.exe~
