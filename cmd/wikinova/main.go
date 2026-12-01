@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"wikinova/internal/config"
 	"wikinova/internal/server"
@@ -47,8 +48,27 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Warm the cache from disk and keep the snapshot fresh while running.
+	persistDone := make(chan struct{})
+	if cfg.CacheFile != "" {
+		if n, err := svc.Cache().LoadFile(cfg.CacheFile); err != nil {
+			log.Warn("cache snapshot ignored", "path", cfg.CacheFile, "err", err)
+		} else if n > 0 {
+			log.Info("cache restored", "entries", n, "path", cfg.CacheFile)
+		}
+		go func() {
+			defer close(persistDone)
+			svc.Cache().Persist(ctx, cfg.CacheFile, time.Minute, func(err error) { log.Warn("cache snapshot failed", "err", err) })
+		}()
+	} else {
+		close(persistDone)
+	}
+
 	log.Info("starting wikinova", "config", cfg.Summary())
-	if err := server.New(cfg, svc, static, log).Run(ctx); err != nil {
+	err := server.New(cfg, svc, static, log).Run(ctx)
+	stop()
+	<-persistDone // final snapshot on shutdown
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}

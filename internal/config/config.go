@@ -5,6 +5,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -24,6 +25,8 @@ type Config struct {
 	CacheSizeMB int
 	// CacheTTL is how long link/metadata responses stay fresh.
 	CacheTTL time.Duration
+	// CacheFile is the on-disk snapshot of the cache ("" = disabled).
+	CacheFile string
 	// ArticleTTL is how long rendered articles stay fresh.
 	ArticleTTL time.Duration
 	// SearchTTL is how long search suggestions stay fresh.
@@ -89,6 +92,7 @@ func FromEnv() Config {
 			}
 		}
 	}
+	c.CacheFile = cacheFilePath(os.Getenv("WIKINOVA_CACHE_FILE"))
 	c.AdminToken = os.Getenv("WIKINOVA_ADMIN_TOKEN")
 	c.sanitize()
 	return c
@@ -190,4 +194,19 @@ func envDur(key string, def time.Duration) time.Duration {
 		}
 	}
 	return def
+}
+
+// cacheFilePath resolves WIKINOVA_CACHE_FILE: unset means the per-user cache
+// directory, "off" disables persistence, anything else is used verbatim.
+func cacheFilePath(v string) string {
+	switch strings.TrimSpace(v) {
+	case "":
+		if dir, err := os.UserCacheDir(); err == nil {
+			return filepath.Join(dir, "wikinova", "cache.gz")
+		}
+		return ""
+	case "off", "none", "false":
+		return ""
+	}
+	return strings.TrimSpace(v)
 }

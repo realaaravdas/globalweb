@@ -45,6 +45,7 @@ type Cache struct {
 	misses   atomic.Int64
 	loads    atomic.Int64
 	now      func() time.Time
+	dirty    atomic.Bool
 }
 
 // New creates a Cache holding at most maxBytes of payload.
@@ -110,6 +111,7 @@ func (c *Cache) Get(key string) ([]byte, bool) {
 
 // Set stores value under key with the default TTL.
 func (c *Cache) Set(key string, value []byte, ttl time.Duration) {
+	c.dirty.Store(true)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if el, ok := c.items[key]; ok {
@@ -142,6 +144,7 @@ func (c *Cache) Delete(key string) {
 
 // Flush empties the cache.
 func (c *Cache) Flush() {
+	c.dirty.Store(true)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.order.Init()
