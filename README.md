@@ -2,6 +2,8 @@
 
 **See how every topic is connected.** Type any Wikipedia page and Wikinova builds a live, interactive 3D map of the topics and people related to it.
 
+**Live demo: <https://wikinova-34g.pages.dev>**
+
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/realaaravdas/globalweb)
 
 ## Features
