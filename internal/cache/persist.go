@@ -20,10 +20,9 @@ type snapshotEntry struct {
 	ExpiresAt time.Time
 }
 
-// SaveFile writes every fresh entry to path as a gzip-compressed gob stream,
-// oldest first so that LoadFile restores the LRU order. The write is atomic
-// (temp file + rename), so a crash never leaves a torn snapshot.
-func (c *Cache) SaveFile(path string) error {
+// Save writes every fresh entry to w as a gzip-compressed gob stream, oldest
+// first so that Load restores the LRU order.
+func (c *Cache) Save(w io.Writer) error {
 	c.mu.Lock()
 	now := c.now()
 	entries := make([]snapshotEntry, 0, len(c.items))
@@ -35,6 +34,21 @@ func (c *Cache) SaveFile(path string) error {
 	}
 	c.mu.Unlock() // values are immutable, so encoding can happen unlocked
 
+	zw := gzip.NewWriter(w)
+	enc := gob.NewEncoder(zw)
+	err := enc.Encode(snapshotMagic)
+	for i := 0; err == nil && i < len(entries); i++ {
+		err = enc.Encode(entries[i])
+	}
+	if err == nil {
+		err = zw.Close()
+	}
+	return err
+}
+
+// SaveFile writes a snapshot to path. The write is atomic (temp file +
+// rename), so a crash never leaves a torn snapshot.
+func (c *Cache) SaveFile(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -43,15 +57,7 @@ func (c *Cache) SaveFile(path string) error {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	zw := gzip.NewWriter(tmp)
-	enc := gob.NewEncoder(zw)
-	err = enc.Encode(snapshotMagic)
-	for i := 0; err == nil && i < len(entries); i++ {
-		err = enc.Encode(entries[i])
-	}
-	if err == nil {
-		err = zw.Close()
-	}
+	err = c.Save(tmp)
 	if err == nil {
 		err = tmp.Sync()
 	}
@@ -80,7 +86,13 @@ func (c *Cache) LoadFile(path string) (int, error) {
 		return 0, err
 	}
 	defer f.Close()
-	zr, err := gzip.NewReader(f)
+	return c.Load(f)
+}
+
+// Load restores a snapshot written by Save and returns the number of entries
+// loaded.
+func (c *Cache) Load(r io.Reader) (int, error) {
+	zr, err := gzip.NewReader(r)
 	if err != nil {
 		return 0, fmt.Errorf("cache snapshot: %w", err)
 	}

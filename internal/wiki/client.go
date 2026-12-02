@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -103,6 +104,9 @@ func (c *Client) call(ctx context.Context, lang string, params url.Values, out a
 	}
 	params.Set("format", "json")
 	params.Set("formatversion", "2")
+	if runtime.GOOS == "js" {
+		params.Set("origin", "*") // anonymous CORS when running in a browser
+	}
 	endpoint := c.baseURL(lang) + "?" + params.Encode()
 
 	var lastErr error
@@ -135,9 +139,13 @@ func (c *Client) call(ctx context.Context, lang string, params url.Values, out a
 		if err != nil {
 			return ErrBadRequest("invalid request")
 		}
-		req.Header.Set("User-Agent", c.ua)
-		req.Header.Set("Accept", "application/json")
-		req.Header.Set("Accept-Encoding", "gzip")
+		// A browser manages these itself, and custom values would force a
+		// CORS preflight.
+		if runtime.GOOS != "js" {
+			req.Header.Set("User-Agent", c.ua)
+			req.Header.Set("Accept", "application/json")
+			req.Header.Set("Accept-Encoding", "gzip")
+		}
 
 		resp, err := c.http.Do(req)
 		if err != nil {

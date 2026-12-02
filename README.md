@@ -48,6 +48,16 @@ The repository includes a `Dockerfile` and a Render blueprint (`render.yaml`). T
 
 Any other container host works too: the server listens on `$PORT` (default 8080).
 
+## Serverless (static) version
+
+The same Go code compiles to WebAssembly and runs in the visitor's browser, so any static host works and there is no server. Each visitor calls Wikipedia from their own connection, and responses are cached in their browser (IndexedDB).
+
+```sh
+bash build-static.sh   # output in dist/
+```
+
+On Vercel, import the repository; `vercel.json` already sets the build.
+
 ## Configuration
 
 | Variable | Purpose |
@@ -70,7 +80,6 @@ Any other container host works too: the server listens on `$PORT` (default 8080)
 
 - Wikipedia rate-limits anonymous API traffic, so large maps can take minutes and some topics may be skipped.
 - For speed, large articles are mapped from their introduction and infobox links rather than every link on the page.
-- A function-style serverless version is not implemented.
 
 ## Credits
 
