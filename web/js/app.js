@@ -81,7 +81,7 @@ async function runCrawl(title, { depth, breadth, maxNodes, isRoot, quiet }) {
   if (ctl.signal.aborted) return false;
   state.expanded.add(title);
   refreshInfo();
-  if (isRoot) setTimeout(() => cons.resetView(), 1200);
+  if (isRoot) for (const ms of [1200, 4500]) setTimeout(() => { if (state.crawl === null) cons.resetView(); }, ms);
   if (quiet) return true;
   const took = ((performance.now() - t0) / 1000).toFixed(1);
   if (state.skipped) status(`Completed in ${took} s. ${state.skipped} topic(s) could not be expanded because Wikipedia is rate limiting requests; double-click them to retry.`, false, true);
@@ -250,6 +250,7 @@ $('#incoming').addEventListener('change', (e) => { state.settings.incoming = e.t
 $('#minw').addEventListener('input', (e) => { cons.setMinWeight(+e.target.value / 100); $('#oMin').textContent = e.target.value + '%'; });
 $('#rotate').addEventListener('change', (e) => cons.setAutoRotate(e.target.checked));
 $('#freeze').addEventListener('change', (e) => cons.setPaused(e.target.checked));
+$('#showAll').addEventListener('change', (e) => cons.setShowAll(e.target.checked));
 
 // ------------------------------------------------------------ legend
 function renderLegend() {

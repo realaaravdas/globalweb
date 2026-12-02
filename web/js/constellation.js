@@ -67,6 +67,7 @@ export class Constellation {
     this.alpha = 1;
     this.dirty = true;
     this.strengthDirty = true;
+    this.showAll = false; // false = branch view: backbone links, grouped branches
     this.paused = false;
     this.tween = null;
     this.pointer = { x: -1, y: -1, down: null, inside: false };
@@ -218,6 +219,8 @@ export class Constellation {
       sx: 0, sy: 0, sz: 0, sr: 0, visible: true, born: performance.now(),
     };
     if (!p) { n.x = rnd() * 40; n.y = rnd() * 40; n.z = rnd() * 40; }
+    n.parent = p ? p.id : null;
+    n.branch = !p ? null : p.id === this.rootId ? n.id : p.branch;
     this.nodes.push(n);
     this.index.set(n.id, n);
     this.adj.set(n.id, []);
@@ -357,6 +360,21 @@ export class Constellation {
     this.dirty = true;
   }
   setMinWeight(w) { this.minWeight = w; this.dirty = true; }
+  setShowAll(on) { this.showAll = on; this.dirty = true; this.alpha = 1; }
+
+  isBackbone(e) { return e.a.parent === e.b.id || e.b.parent === e.a.id; }
+
+  // One direction per first-level branch: a ring facing the default camera,
+  // alternating front and back so neighbouring branches do not overlap.
+  branchDirections() {
+    const ids = this.nodes.filter((n) => n.branch === n.id).map((n) => n.id);
+    return new Map(ids.map((id, i) => {
+      const t = (i / ids.length) * Math.PI * 2, z = i % 2 ? 0.4 : -0.4;
+      const len = Math.hypot(1, z);
+      return [id, { x: Math.cos(t) / len, y: Math.sin(t) / len, z: z / len }];
+    }));
+  }
+
   setAutoRotate(on) { this.controls.autoRotate = on; }
   setPaused(p) { this.paused = p; }
   reheat() { this.alpha = 1; }
@@ -415,11 +433,13 @@ export class Constellation {
       const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z;
       const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 0.01;
       const rest = 12 + p.r + q.r + (1 - e.w) * 62;
-      const k = (0.012 + 0.05 * e.w) * (d - rest) / d * a;
+      const cross = !this.showAll && p.branch && q.branch && p.branch !== q.branch;
+      const k = (0.012 + 0.05 * e.w) * (d - rest) / d * a * (cross ? 0.03 : 1);
       p.vx += dx * k; p.vy += dy * k; p.vz += dz * k;
       q.vx -= dx * k; q.vy -= dy * k; q.vz -= dz * k;
     }
     const root = this.index.get(this.rootId);
+    const dirs = this.showAll ? null : this.branchDirections();
     for (const p of nodes) {
       if (p === root) continue;
       // Radial force: the weaker the relation to the root, the farther out.
@@ -429,6 +449,11 @@ export class Constellation {
       const target = 22 + (1 - s) * 110 + (p.strength === 0 ? 40 : 0);
       const k = 0.02 * (target - rd) / rd * a;
       p.vx += rx * k; p.vy += ry * k; p.vz += rz * k;
+      const dir = dirs?.get(p.branch);
+      if (dir) { // swing towards the branch's sector, keeping the distance
+        const pull = 0.06 * a;
+        p.vx += (dir.x * rd - rx) * pull; p.vy += (dir.y * rd - ry) * pull; p.vz += (dir.z * rd - rz) * pull;
+      }
     }
     for (const p of nodes) {
       if (p.pinned || p === root) { p.vx = p.vy = p.vz = 0; continue; }
@@ -468,8 +493,15 @@ export class Constellation {
     if (tw.t >= 1) this.tween = null;
   }
 
+  // The node whose links are being highlighted. In branch view the root does
+  // not count unless hovered, so the resting map shows the backbone.
+  focusId() {
+    if (this.hoverId) return this.hoverId;
+    return !this.showAll && this.selectedId === this.rootId ? null : this.selectedId;
+  }
+
   dimmedSet() {
-    const focus = this.hoverId || this.selectedId;
+    const focus = this.focusId();
     if (!focus) return null;
     const s = new Set([focus]);
     for (const { other } of this.adj.get(focus) || []) s.add(other);
@@ -480,7 +512,7 @@ export class Constellation {
   updateInstances() {
     const nodes = this.nodes, now = performance.now();
     const lit = this.dimmedSet();
-    const focus = this.hoverId || this.selectedId;
+    const focus = this.focusId();
     this.nodeMesh.count = nodes.length;
     for (const n of nodes) {
       n.visible = this.isVisible(n);
@@ -516,8 +548,12 @@ export class Constellation {
       _m.compose(_mid, _q, _s.set(thick, len, thick));
       this.edgeMesh.setMatrixAt(ei, _m);
       let b = 0.12 + 0.88 * e.w;
-      if (focus) b *= touching ? 1.9 : 0.12;
-      else if (e.mutual) b *= 1.3;
+      if (this.showAll) {
+        if (focus) b *= touching ? 1.9 : 0.12;
+        else if (e.mutual) b *= 1.3;
+      } else if (touching) b *= 1.9;
+      else if (this.isBackbone(e)) b = (0.45 + 0.55 * e.w) * (focus ? 0.2 : 1);
+      else b *= focus ? 0.025 : 0.09; // cross-links stay, only quieter
       _color.copy(p.color).lerp(q.color, 0.5).lerp(_steel, 0.55).multiplyScalar(b * 0.7);
       this.edgeMesh.setColorAt(ei, _color);
       ei++;
@@ -565,6 +601,10 @@ export class Constellation {
       if (n.id === this.selectedId || n.id === this.hoverId) score += 200;
       if (n.pinned) score += 50;
       if (lit && lit.has(n.id)) score += 20;
+      if (!this.showAll && n.id !== this.rootId) {
+        if (n.parent === this.rootId) score += 100;
+        else if (n.sr < 7.5 && !n.pinned && n.id !== this.selectedId && !lit?.has(n.id)) continue;
+      }
       want.push([score, n]);
     }
     want.sort((a, b) => b[0] - a[0]);
@@ -582,7 +622,7 @@ export class Constellation {
       el.style.display = 'block';
       el.style.transform = `translate(${n.sx.toFixed(1)}px, ${top.toFixed(1)}px) translateX(-50%)`;
       const dim = lit && !lit.has(n.id);
-      el.style.opacity = dim ? 0.25 : Math.max(0.45, 1 - (n.sz - 0.9) * 8).toFixed(2);
+      el.style.opacity = dim ? 0.25 : !this.showAll && n.parent === this.rootId ? 1 : Math.max(0.45, 1 - (n.sz - 0.9) * 8).toFixed(2);
       el.className = 'label' + (n.id === this.rootId ? ' root' : '') + (n.id === this.selectedId ? ' sel' : '') + (n.id === this.hoverId ? ' hov' : '');
     }
     for (let i = used; i < this.labelPool.length; i++) this.labelPool[i].style.display = 'none';
