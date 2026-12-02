@@ -26,6 +26,8 @@ const _up = new THREE.Vector3(0, 1, 0);
 const _s = new THREE.Vector3();
 const _mid = new THREE.Vector3();
 const _steel = new THREE.Color('#7f9cc4');
+const _path = new THREE.Color('#ffc857');
+const MAX_PATH = 64;
 
 function glowTexture() {
   const c = document.createElement('canvas');
@@ -118,6 +120,25 @@ export class Constellation {
     for (let i = 0; i < MAX_EDGES; i++) this.edgeMesh.setColorAt(i, _color.set('#000000'));
     this.scene.add(this.edgeMesh);
 
+    // Animated route from the hovered node back to the root, drawn on top of
+    // the normal edges, with a dot that keeps travelling along it.
+    const pm = new THREE.MeshBasicMaterial({ color: _path, transparent: true, depthTest: false, depthWrite: false });
+    this.pathMesh = new THREE.InstancedMesh(cyl, pm, MAX_PATH);
+    this.pathMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.pathMesh.frustumCulled = false;
+    this.pathMesh.count = 0;
+    this.pathMesh.renderOrder = 2;
+    this.scene.add(this.pathMesh);
+    this.pathDot = new THREE.Mesh(sphere, new THREE.MeshBasicMaterial({ color: '#fff3d0', transparent: true, depthTest: false, depthWrite: false }));
+    this.pathDot.frustumCulled = false;
+    this.pathDot.visible = false;
+    this.pathDot.renderOrder = 3;
+    this.scene.add(this.pathDot);
+    this.path = [];
+    this.pathKey = '';
+    this.pathStart = 0;
+    this.pathFor = null;
+
     // Glow halos.
     this.glowTex = glowTexture();
     this.halos = [];
@@ -174,6 +195,8 @@ export class Constellation {
     for (const hl of this.halos) hl.visible = false;
     for (const l of this.labelPool) l.style.display = 'none';
     this.nodeMesh.count = 0; this.edgeMesh.count = 0;
+    this.path = []; this.pathKey = ''; this.pathFor = null;
+    if (this.pathMesh) { this.pathMesh.count = 0; this.pathDot.visible = false; }
     this.alpha = 1; this.dirty = true; this.strengthDirty = true;
     this.h.onChange?.();
   }
@@ -255,6 +278,70 @@ export class Constellation {
     }
     for (const n of this.nodes) n.strength = dist.has(n.id) ? Math.exp(-dist.get(n.id)) : 0;
     root.strength = 1;
+  }
+
+  // Fewest-hop route from a node to the root (ties go to the stronger links),
+  // using only what is currently visible. Returns nodes from id to the root.
+  pathToRoot(id) {
+    if (!id || !this.rootId || id === this.rootId) return [];
+    const cost = new Map([[this.rootId, 0]]);
+    const prev = new Map();
+    const done = new Set();
+    const queue = [this.rootId];
+    while (queue.length) {
+      let bi = 0;
+      for (let i = 1; i < queue.length; i++) if (cost.get(queue[i]) < cost.get(queue[bi])) bi = i;
+      const [cur] = queue.splice(bi, 1);
+      if (cur === id) break;
+      if (done.has(cur)) continue;
+      done.add(cur);
+      for (const { other, e } of this.adj.get(cur) || []) {
+        if (done.has(other) || e.w < this.minWeight || !this.isVisible(this.index.get(other))) continue;
+        const c = cost.get(cur) + 1000 - Math.log(e.w); // a hop outweighs any strength
+        if (c < (cost.get(other) ?? Infinity)) { cost.set(other, c); prev.set(other, cur); queue.push(other); }
+      }
+    }
+    if (!prev.has(id)) return [];
+    const out = [this.index.get(id)];
+    for (let cur = id; prev.has(cur) && out.length <= MAX_PATH; ) { cur = prev.get(cur); out.push(this.index.get(cur)); }
+    return out;
+  }
+
+  updatePath(now) {
+    const key = this.hoverId ? [this.hoverId, this.rootId, this.edges.length, this.minWeight, ...this.hiddenTypes].join('|') : '';
+    if (key !== this.pathKey) {
+      this.pathKey = key;
+      this.path = this.pathToRoot(this.hoverId);
+      // Restart the drawing only for a new target, not when the map grows.
+      if (this.pathFor !== this.hoverId) { this.pathFor = this.hoverId; this.pathStart = now; }
+    }
+    const hops = this.path.length - 1;
+    if (hops < 1) { this.pathMesh.count = 0; this.pathDot.visible = false; return; }
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const duration = Math.min(1100, 260 * hops);
+    const drawn = still ? hops : Math.min(1, (now - this.pathStart) / duration) * hops;
+    let count = 0;
+    for (let i = 0; i < hops && i < drawn; i++) {
+      const p = this.path[i], q = this.path[i + 1];
+      _v1.set(p.x, p.y, p.z); _v2.set(q.x, q.y, q.z);
+      _v2.lerpVectors(_v1, _v2, Math.min(1, drawn - i));
+      const len = _v1.distanceTo(_v2) || 0.01;
+      _q.setFromUnitVectors(_up, _s.copy(_v2).sub(_v1).normalize());
+      _mid.copy(_v1).lerp(_v2, 0.5);
+      _m.compose(_mid, _q, _s.set(0.42, len, 0.42));
+      this.pathMesh.setMatrixAt(count++, _m);
+    }
+    this.pathMesh.count = count;
+    this.pathMesh.instanceMatrix.needsUpdate = true;
+
+    // The dot leads the line while drawing, then loops towards the root.
+    const drawing = drawn < hops;
+    const at = drawing ? drawn : (((now - this.pathStart - duration) / (duration * 1.4)) % 1) * hops;
+    const i = Math.min(hops - 1, Math.max(0, Math.floor(at)));
+    const a = this.path[i], b = this.path[i + 1], f = Math.min(1, Math.max(0, at - i));
+    this.pathDot.position.set(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f);
+    this.pathDot.scale.setScalar(1.1);
+    this.pathDot.visible = !still;
   }
 
   // ------------------------------------------------------------- state
@@ -361,6 +448,7 @@ export class Constellation {
     if (!this.paused) this.simulate();
     if (this.tween) this.stepTween(dt);
     this.controls.update();
+    this.updatePath(performance.now());
     this.updateInstances();
     this.updateLabels();
     this.stars.rotation.y += 0.00004 * dt;
@@ -385,6 +473,7 @@ export class Constellation {
     if (!focus) return null;
     const s = new Set([focus]);
     for (const { other } of this.adj.get(focus) || []) s.add(other);
+    for (const n of this.path || []) s.add(n.id);
     return s;
   }
 
