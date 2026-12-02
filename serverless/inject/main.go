@@ -24,8 +24,8 @@ func main() {
 		log.Fatal("import map not found")
 	}
 	sum := sha256.Sum256([]byte(m[1]))
-	csp := "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) +
-		"'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.wikimedia.org; connect-src 'self' https://*.wikipedia.org; object-src 'none'; base-uri 'self'"
+	csp := "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) +
+		"'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.wikimedia.org; connect-src 'self' https://*.wikipedia.org https://cloudflareinsights.com; object-src 'none'; base-uri 'self'"
 	const anchor = `<meta charset="utf-8">`
 	if !strings.Contains(html, anchor) {
 		log.Fatal("charset meta not found")
