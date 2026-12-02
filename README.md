@@ -75,3 +75,7 @@ Any other container host works too: the server listens on `$PORT` (default 8080)
 ## Credits
 
 Article text and data © Wikipedia contributors, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). [three.js](https://threejs.org) is MIT licensed (see `web/lib/three`). Not affiliated with the Wikimedia Foundation.
+
+## License
+
+[MIT](LICENSE) for the Wikinova code. Wikipedia content and bundled libraries keep their own licenses.
