@@ -10,7 +10,7 @@ const MAX_TOTAL = 900;
 
 const state = {
   lang: 'en', root: null, expanded: new Set(), crawl: null, busy: false,
-  settings: { depth: 2, breadth: 8, maxNodes: 120, incoming: false },
+  settings: { depth: 2, breadth: 16, maxNodes: 260, incoming: false },
 };
 let cons;
 
@@ -37,8 +37,9 @@ function status(text, busy, isErr) {
 function toast(text) { status(text, false); }
 
 // ------------------------------------------------------------ crawl (NDJSON stream)
-async function runCrawl(title, { depth, breadth, maxNodes, isRoot }) {
+async function runCrawl(title, { depth, breadth, maxNodes, isRoot, quiet }) {
   state.crawl?.abort();
+  state.lastError = null;
   const ctl = new AbortController();
   state.crawl = ctl;
   state.busy = true;
@@ -51,7 +52,7 @@ async function runCrawl(title, { depth, breadth, maxNodes, isRoot }) {
       method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         title, lang: state.lang, depth, breadth, maxNodes, incoming: state.settings.incoming,
-        known: cons.nodes.map((n) => n.id),
+        known: cons.nodes.map((n) => n.id), expanded: isRoot ? [] : [...state.expanded],
       }),
     });
     if (!res.ok) {
@@ -76,11 +77,12 @@ async function runCrawl(title, { depth, breadth, maxNodes, isRoot }) {
     if (e.name !== 'AbortError') failed = e.message;
   }
   if (state.crawl === ctl) { state.busy = false; state.crawl = null; }
-  if (failed) { status('Unable to complete: ' + failed, false, true); return false; }
+  if (failed) { state.lastError = failed; if (!quiet) status('Unable to complete: ' + failed, false, true); return false; }
   if (ctl.signal.aborted) return false;
   state.expanded.add(title);
   refreshInfo();
   if (isRoot) setTimeout(() => cons.resetView(), 1200);
+  if (quiet) return true;
   const took = ((performance.now() - t0) / 1000).toFixed(1);
   if (state.skipped) status(`Completed in ${took} s. ${state.skipped} topic(s) could not be expanded because Wikipedia is rate limiting requests; double-click them to retry.`, false, true);
   else status(`Completed in ${took} s`, false);
@@ -130,11 +132,38 @@ async function start(title, { push = true } = {}) {
   if (!state.root && !state.busy) $('#welcome').classList.remove('gone');
 }
 
+const expanding = new Set();
 async function expandNode(id, depth = 1) {
   if (cons.nodes.length >= MAX_TOTAL) return toast('The map has reached its size limit');
+  if (expanding.has(id)) return;
+  // Never cancel a crawl that is already running; ask the user to wait instead.
+  if (state.busy) return toast('Another expansion is still running. Try again in a moment.');
+  expanding.add(id);
+  refreshInfo();
   const s = state.settings;
-  const ok = await runCrawl(id, { depth, breadth: s.breadth, maxNodes: Math.min(s.maxNodes, 80), isRoot: false });
-  if (ok) { cons.reheat(); refreshInfo(); }
+  const before = cons.nodes.length;
+  let ok = false;
+  // Wikipedia throttles bursts, so retry transient failures with a back-off.
+  for (let attempt = 1; attempt <= 3 && !ok; attempt++) {
+    if (attempt > 1) {
+      status(`Wikipedia is busy. Retrying “${id}” (attempt ${attempt} of 3)…`, true);
+      await new Promise((r) => setTimeout(r, 2500 * attempt));
+    }
+    ok = await runCrawl(id, { depth, breadth: s.breadth, maxNodes: Math.min(s.maxNodes, 80), isRoot: false, quiet: true });
+    if (!ok && !state.lastError) break; // cancelled, not an error
+  }
+  expanding.delete(id);
+  if (ok) {
+    cons.reheat();
+    const added = cons.nodes.length - before;
+    if (state.skipped) state.expanded.delete(id);
+    status(added > 0
+      ? `Added ${added} related topic${added === 1 ? '' : 's'} around “${id}”`
+      : `No new related topics found around “${id}”`, false);
+  } else if (state.lastError) {
+    status(`Could not expand “${id}”: ${state.lastError}. Press Expand to try again.`, false, true);
+  }
+  refreshInfo();
 }
 
 // Keep the constellation growing: expand the most promising unexpanded star.
@@ -264,9 +293,9 @@ function showInfo(n) {
         <div><b>${fmt(d.viewsPerDay)}</b><small>page views per day</small></div>
         <div><b>${fmt(d.langLinks)}</b><small>language editions</small></div>
       </div>
+      <button class="btn expand" data-a="expand" ${expanded || expanding.has(n.id) ? 'disabled' : ''}>${expanding.has(n.id) ? 'Expanding…' : expanded ? '✓ Related topics shown' : '＋ Expand: show related topics'}</button>
       <div class="actions">
-        <button class="btn sm primary" data-a="read">Read article</button>
-        <button class="btn sm outline" data-a="expand" ${expanded ? 'disabled' : ''}>${expanded ? 'Expanded' : 'Expand'}</button>
+        <button class="btn sm outline" data-a="read">Read article</button>
         <button class="btn sm outline" data-a="focus">Focus</button>
         <button class="btn sm outline" data-a="pin">${n.pinned ? 'Unpin' : 'Pin'}</button>
         <button class="btn sm outline" data-a="root" ${n.id === state.root ? 'disabled' : ''}>Set as root</button>
@@ -394,7 +423,7 @@ function parseHash() {
 }
 
 async function boot() {
-  Object.assign(state.settings, store.get('settings', {}));
+  { const saved = store.get('settings', {}); if (saved.v !== 2) { saved.breadth = 16; saved.maxNodes = 260; saved.depth = Math.max(saved.depth || 2, 2); saved.v = 2; store.set('settings', saved); } Object.assign(state.settings, saved); }
   state.lang = store.get('lang', 'en');
   $('#lang').value = state.lang;
   if ($('#lang').value !== state.lang) state.lang = $('#lang').value;

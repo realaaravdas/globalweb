@@ -21,6 +21,7 @@ type crawlRequest struct {
 	MaxNodes int      `json:"maxNodes"` // hard cap on new nodes
 	Incoming bool     `json:"incoming"` // also use pages that link *to* a node
 	Known    []string `json:"known"`    // titles the client already has
+	Expanded []string `json:"expanded"` // known titles the client has already expanded (for cross-links)
 }
 
 // event is one NDJSON line of the crawl stream.
@@ -107,6 +108,7 @@ func (c *crawler) run(ctx context.Context) error {
 	for _, k := range c.req.Known {
 		c.depth[k] = 0
 	}
+	c.loadKnownLinks(ctx)
 	rootNode := root.Node
 	rootNode.Requested = ""
 	if _, known := c.depth[root.Title]; !known {
@@ -118,41 +120,33 @@ func (c *crawler) run(ctx context.Context) error {
 		c.send(event{Type: "node", Node: &n, Depth: 0, Categories: root.Categories, TotalLinks: root.TotalLinks, RefCount: root.RefCount})
 	}
 
-	level := []*wiki.ExpandResult{root}
-	for d := 0; d < c.req.Depth && len(level) > 0; d++ {
-		// Phase 1: absorb every result of this level (no network).
-		var adopted []string
-		for _, res := range level {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			adopted = append(adopted, c.absorb(res, d)...)
-		}
-		// Phase 2: fetch the next level concurrently, if there is one.
-		var next []*wiki.ExpandResult
+	// Absorb the root, then expand each level concurrently, absorbing every
+	// result the moment it arrives so stars appear while the crawl is running.
+	pending := c.absorb(root, 0)
+	for d := 1; d < c.req.Depth && len(pending) > 0; d++ {
+		var next []string
 		var nextMu sync.Mutex
 		var wg sync.WaitGroup
 		sem := make(chan struct{}, 3)
-		if d+1 < c.req.Depth {
-			for _, t := range adopted {
-				wg.Add(1)
-				go func(t string) {
-					defer wg.Done()
-					sem <- struct{}{}
-					defer func() { <-sem }()
-					if ctx.Err() != nil {
-						return
-					}
-					r, err := c.svc.Expand(ctx, c.req.Lang, t, c.expandOpts())
-					if err != nil {
-						c.send(event{Type: "warn", Title: t, Message: err.Error()})
-						return
-					}
-					nextMu.Lock()
-					next = append(next, r)
-					nextMu.Unlock()
-				}(t)
-			}
+		for _, t := range pending {
+			wg.Add(1)
+			go func(t string) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				if ctx.Err() != nil {
+					return
+				}
+				r, err := c.svc.Expand(ctx, c.req.Lang, t, c.expandOpts())
+				if err != nil {
+					c.send(event{Type: "warn", Title: t, Message: err.Error()})
+					return
+				}
+				adopted := c.absorb(r, d)
+				nextMu.Lock()
+				next = append(next, adopted...)
+				nextMu.Unlock()
+			}(t)
 		}
 		wg.Wait()
 		if ctx.Err() != nil {
@@ -164,9 +158,7 @@ func (c *crawler) run(ctx context.Context) error {
 		if stopped {
 			return nil
 		}
-		// Deepest layers get their edges via cross-link detection in absorb.
-		sort.SliceStable(next, func(a, b int) bool { return next[a].Importance > next[b].Importance })
-		level = next
+		pending = next
 	}
 
 	c.mu.Lock()
@@ -331,4 +323,40 @@ func (s *Server) handleCrawl(w http.ResponseWriter, r *http.Request) {
 // at most a few of them) keeps every step fast.
 func (c *crawler) expandOpts() wiki.ExpandOptions {
 	return wiki.ExpandOptions{Limit: 200, MaxMeta: 48, Light: true, IncludeIncoming: c.req.Incoming}
+}
+
+// loadKnownLinks restores the link maps of stars the client expanded earlier,
+// so a new expansion also draws edges to (and from) those existing stars. The
+// responses are normally served from the cache, so this costs no upstream
+// traffic.
+func (c *crawler) loadKnownLinks(ctx context.Context) {
+	titles := c.req.Expanded
+	if len(titles) > 80 {
+		titles = titles[:80]
+	}
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for _, t := range titles {
+		if t == c.req.Title {
+			continue
+		}
+		wg.Add(1)
+		go func(t string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			r, err := c.svc.Expand(ctx, c.req.Lang, t, c.expandOpts())
+			if err != nil {
+				return
+			}
+			ws := make(map[string]float64, len(r.Links))
+			for _, l := range r.Links {
+				ws[l.Title] = l.Weight
+			}
+			c.mu.Lock()
+			c.links[r.Title] = ws
+			c.mu.Unlock()
+		}(t)
+	}
+	wg.Wait()
 }

@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: wikinova
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: WIKINOVA_USER_AGENT
+        sync: false # e.g. Wikinova/0.1 (https://your-site; you@example.com)

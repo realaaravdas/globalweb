@@ -8,5 +8,4 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /wikinova ./cmd/wikinov
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /wikinova /wikinova
 EXPOSE 8080
-ENV WIKINOVA_ADDR=:8080
 ENTRYPOINT ["/wikinova"]

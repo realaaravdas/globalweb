@@ -103,6 +103,9 @@ body.docked #stage { right: 380px; }
 .stats small { color: var(--ink-3); font-size: 12px; line-height: 1.3; display: block; }
 .meter { height: 4px; background: var(--line-2); margin-top: 6px; border-radius: 2px; overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--blue); }
+.btn.expand { width: 100%; height: 42px; margin: 6px 0 4px; background: var(--blue); color: #fff; font-size: 14px; font-weight: 600; }
+.btn.expand:hover:not(:disabled) { background: var(--blue-d); }
+.btn.expand:disabled { background: var(--surface-2); color: var(--ink-2); cursor: default; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
 .dock h4 { margin: 22px 0 8px; }
 .rel { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line-2); }

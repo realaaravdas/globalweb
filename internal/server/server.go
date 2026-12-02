@@ -177,7 +177,7 @@ func (s *Server) staticHandler() http.Handler {
 		case strings.HasPrefix(p, "lib/"):
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		default:
-			w.Header().Set("Cache-Control", "public, max-age=300")
+			w.Header().Set("Cache-Control", "no-cache")
 		}
 		fileServer.ServeHTTP(w, r)
 	})

@@ -66,7 +66,7 @@ type Config struct {
 // defaults for anything that is unset.
 func FromEnv() Config {
 	c := Config{
-		Addr:            env("WIKINOVA_ADDR", ":8080"),
+		Addr:            env("WIKINOVA_ADDR", ":"+env("PORT", "8080")), // PORT is set by most hosts
 		CacheSizeMB:     envInt("WIKINOVA_CACHE_MB", 128),
 		CacheTTL:        envDur("WIKINOVA_CACHE_TTL", 6*time.Hour),
 		ArticleTTL:      envDur("WIKINOVA_ARTICLE_TTL", 12*time.Hour),

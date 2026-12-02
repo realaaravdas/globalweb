@@ -352,6 +352,10 @@ type ExpandOptions struct {
 // maxMetaTitles bounds how many neighbours get metadata per expansion.
 const maxMetaTitles = 300
 
+// minLeadLinks is how many lead-section links make the full link list
+// unnecessary for a light expansion.
+const minLeadLinks = 24
+
 // Expand returns a page, its ranked outgoing links and (optionally) its
 // incoming links. Relation weights are server-side so every client agrees.
 func (s *Service) Expand(ctx context.Context, lang, title string, o ExpandOptions) (*ExpandResult, error) {
@@ -403,14 +407,23 @@ func (s *Service) expandUncached(ctx context.Context, lang, req string, o Expand
 		backMeta map[string]*apiPage
 		wg       sync.WaitGroup
 	)
-	wg.Add(3)
-	go func() {
-		defer wg.Done()
-		page, errPage = s.pageLinks(ctx, lang, req, o.Light)
-	}()
+	wg.Add(2)
 	go func() {
 		defer wg.Done()
 		ld, errLead = s.lead(ctx, lang, req)
+		// A rich lead section already supplies the strongest links, so a light
+		// expansion can skip paging through the page's full link list, which
+		// costs many requests on large articles.
+		if o.Light && errLead == nil && len(ld.Links) >= minLeadLinks {
+			var m map[string]*apiPage
+			if m, errPage = s.meta(ctx, lang, []string{ld.Title}, false); errPage == nil {
+				page = m[normalizeTitle(ld.Title)]
+			}
+			if page != nil || errPage != nil {
+				return
+			}
+		}
+		page, errPage = s.pageLinks(ctx, lang, req, o.Light)
 	}()
 	go func() {
 		defer wg.Done()

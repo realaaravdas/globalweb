@@ -1,37 +1,77 @@
 # Wikinova
 
-Type a Wikipedia page and watch it grow into a live 3D map of related topics and people.
+**See how every topic is connected.** Type any Wikipedia page and Wikinova builds a live, interactive 3D map of the topics and people related to it.
 
-- **Distance from the centre** – how strongly a page relates to the root (best path through the link graph).
-- **Distance between stars** – strength of the direct link (lead-section links > infobox > body; repeated and mutual links count more).
-- **Size** – importance (page views, language editions, article length). **Line thickness** – link strength. **Colour** – kind of topic.
-- Rendering uses **WebGPU** (three.js) and falls back to WebGL2 automatically (`?webgl` forces the fallback).
-- The Go server crawls recursively and **streams** nodes/edges (NDJSON, `POST /api/crawl`) so the graph builds live.
-- Built-in article reader (sanitised Wikipedia HTML, contents, references, in-article navigation).
-- Double-click a star to expand it; "Keep growing" in *Tune* expands the most promising stars automatically.
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/realaaravdas/globalweb)
 
-## Run
+## Features
 
+- **Live crawl** – the Go server follows links recursively and streams results, so the map grows as you watch.
+- **Meaningful 3D layout** – WebGPU rendering (three.js) with an automatic WebGL2 fallback.
+- **Expand any topic** – from the topic panel or by double-clicking; new links to topics already on the map are drawn too.
+- **Built-in article reader** – contents, references and in-article navigation.
+- **12 language editions**, image and data export, shareable links.
+- **Single binary** – the front-end is embedded. Responses are cached in memory and on disk.
+
+## Reading the map
+
+| Visual | Meaning |
+|---|---|
+| Distance from the centre | Relevance to the starting topic |
+| Distance between two stars | Strength of their direct link |
+| Star size | Importance (page views, language editions, article length) |
+| Line thickness | Link strength |
+| Colour | Kind of topic |
+
+## Quick start
+
+Download a binary from [Releases](https://github.com/realaaravdas/globalweb/releases), run it, and open <http://localhost:8080>.
+
+From source (Go 1.27+):
+
+```sh
+go run ./cmd/wikinova
+go run ./cmd/wikinova -web web -dev   # front-end from disk, no caching
+go test ./...
 ```
-go run ./cmd/wikinova            # http://localhost:8080
-go run ./cmd/wikinova -web web -dev   # serve front-end from disk, no caching
+
+With Docker:
+
+```sh
+docker build -t wikinova .
+docker run -p 8080:8080 wikinova
 ```
 
-Single static binary (front-end embedded). Docker: `docker build -t wikinova . && docker run -p 8080:8080 wikinova`.
+## Hosting
 
-## Configuration (env)
+The repository includes a `Dockerfile` and a Render blueprint (`render.yaml`). The button above creates a free web service; set `WIKINOVA_USER_AGENT` to a string with your contact details when asked. Free instances sleep when idle, so the first visit afterwards is slow and the cache starts empty.
 
-`WIKINOVA_ADDR`, `WIKINOVA_USER_AGENT` (set a contact URL for public instances), `WIKINOVA_CACHE_MB`, `WIKINOVA_CACHE_TTL`,
-`WIKINOVA_WIKI_RPS`, `WIKINOVA_DEFAULT_LANG`, `WIKINOVA_CORS_ORIGINS`, `WIKINOVA_CACHE_FILE` (disk cache; default per-user cache dir, `off` disables), `WIKINOVA_ADMIN_TOKEN` (enables `POST /api/admin/flush`), `WIKINOVA_LOG_FORMAT=json`.
+Any other container host works too: the server listens on `$PORT` (default 8080).
+
+## Configuration
+
+| Variable | Purpose |
+|---|---|
+| `WIKINOVA_USER_AGENT` | Identifies your instance to Wikimedia. Set this for public use. |
+| `WIKINOVA_ADDR` | Listen address (overrides `PORT`) |
+| `WIKINOVA_WIKI_RPS` | Request rate towards Wikipedia (default 5) |
+| `WIKINOVA_CACHE_MB`, `WIKINOVA_CACHE_TTL` | Memory cache size and lifetime |
+| `WIKINOVA_CACHE_FILE` | Disk cache path; `off` disables |
+| `WIKINOVA_DEFAULT_LANG` | Default language edition |
+| `WIKINOVA_CORS_ORIGINS` | Allowed cross-origin callers |
+| `WIKINOVA_ADMIN_TOKEN` | Enables `POST /api/admin/flush` |
+| `WIKINOVA_LOG_FORMAT` | `text` or `json` |
 
 ## API
 
-`GET /api/search?q=` · `GET /api/expand?title=` · `GET /api/article?title=` · `GET /api/random` · `POST /api/crawl` · `GET /api/health` · `GET /api/stats`
+`GET /api/search` · `GET /api/expand` · `GET /api/article` · `GET /api/random` · `POST /api/crawl` (NDJSON stream) · `GET /api/health` · `GET /api/stats`
 
-Serverless hosting is not implemented yet; the API layer in `internal/wiki` is transport-independent, so it can be wrapped in a function handler later.
-Text © Wikipedia contributors, CC BY-SA 4.0. three.js is MIT (`web/lib/three`).
+## Limitations
 
-## Operating notes
+- Wikipedia rate-limits anonymous API traffic, so large maps can take minutes and some topics may be skipped.
+- For speed, large articles are mapped from their introduction and infobox links rather than every link on the page.
+- A function-style serverless version is not implemented.
 
-- **Wikimedia rate limits.** Anonymous API access is throttled per IP (HTTP 429). Wikinova caps in-flight requests, honours `Retry-After` with a shared back-off, and reports skipped topics in the status bar. For anything beyond local use, set `WIKINOVA_USER_AGENT` to a descriptive string with a real contact address (Wikimedia's User-Agent policy) and keep `WIKINOVA_WIKI_RPS` modest (default 5).
-- The cache is snapshotted to disk (gzip, atomically, every minute and on shutdown) and restored on start, so restarts stay warm and Wikipedia is hit far less. In containers, mount a volume and point `WIKINOVA_CACHE_FILE` at it.
+## Credits
+
+Article text and data © Wikipedia contributors, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). [three.js](https://threejs.org) is MIT licensed (see `web/lib/three`). Not affiliated with the Wikimedia Foundation.
